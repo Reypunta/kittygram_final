@@ -57,6 +57,11 @@ services:
         condition: service_healthy
       frontend:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/admin/login/"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
     ports:
       - "127.0.0.1:9000:80"
     volumes:
