@@ -25,11 +25,30 @@ def main():
     }
     post('/api/users/', credentials)
     token = post('/api/token/login/', credentials)['auth_token']
+    for page, stylesheet in (
+        ('/admin/login/', '/static/admin/css/base.css'),
+        ('/api/', '/static/rest_framework/css/default.css'),
+    ):
+        request = Request(BASE + page, headers={
+            'Accept': 'text/html', 'Authorization': f'Token {token}',
+        })
+        with urlopen(request, timeout=10) as response:
+            if stylesheet.encode() not in response.read():
+                raise RuntimeError(f'Missing stylesheet link on {page}')
+        with urlopen(BASE + stylesheet, timeout=10) as response:
+            if response.headers.get_content_type() != 'text/css' or not response.read():
+                raise RuntimeError(f'Invalid stylesheet at {stylesheet}')
     cat = post('/api/cats/', {
         'name': 'Mika', 'color': '#ffffff', 'birth_year': 2022,
         'image': 'data:image/png;base64,' + PNG,
     }, token)
-    with urlopen(BASE + cat['image_url'], timeout=10) as response:
+    request = Request(BASE + '/api/cats/', headers={'Authorization': f'Token {token}'})
+    with urlopen(request, timeout=10) as response:
+        cards = json.load(response)['results']
+    card = next(item for item in cards if item['id'] == cat['id'])
+    with urlopen(BASE + card['image_url'], timeout=10) as response:
+        if response.headers.get('Server') != 'nginx':
+            raise RuntimeError('Expected an unversioned nginx Server header')
         if response.read() != base64.b64decode(PNG):
             raise RuntimeError('Uploaded image differs from the original')
 
