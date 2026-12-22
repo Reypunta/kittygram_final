@@ -19,6 +19,9 @@ services:
   backend:
     image: ${DOCKER_USERNAME:?}/kittygram_backend:${IMAGE_TAG:-latest}
     env_file: .env
+    environment:
+      USE_SQLITE: "False"
+      DEBUG: "False"
     depends_on:
       db:
         condition: service_healthy

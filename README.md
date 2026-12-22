@@ -21,7 +21,8 @@ Kittygram помогает владельцам кошек делиться фо
 | `POSTGRES_PASSWORD` | Пароль пользователя PostgreSQL. Укажите его до создания тома базы данных. |
 | `DB_HOST`, `DB_PORT` | В сети Compose оставьте `db` и `5432`. |
 | `SECRET_KEY` | Отдельный случайный ключ Django. Для генерации каждого секрета можно выполнить `python -c "import secrets; print(secrets.token_urlsafe(50))"`. |
-| `DEBUG` | Оставьте `False`. |
+| `DEBUG` | В разработке можно задать `True`. В production отладка принудительно выключена. |
+| `USE_SQLITE` | По умолчанию `False` для PostgreSQL. Для временных локальных проверок можно задать `True`. Файл SQLite внутри контейнера теряется при его пересоздании. В production всегда используется PostgreSQL. |
 | `ALLOWED_HOSTS` | Имена хостов через запятую без пробелов и схемы. Сохраните `127.0.0.1` для проверок контейнеров. |
 
 Храните `.env` только на машине, где запускаете проект. В Git добавляйте только шаблон без секретов.
@@ -39,14 +40,17 @@ docker compose ps -a
 
 ## Проверки
 
+Для разработки в отдельном виртуальном окружении установите `python -m pip install pre-commit==4.5.1` и выполните `pre-commit install` в корне репозитория. Перед коммитом Ruff форматирует изменённые Python-файлы в `backend` и `ci`, затем Ruff и pycodestyle проверяют код. Если форматирование изменило файлы, проверьте изменения и добавьте их в Git повторно. Для проверки всех файлов выполните `pre-commit run --all-files`.
+
 ```sh
 docker compose exec backend python manage.py test
+docker compose run --rm --no-deps -e USE_SQLITE=True backend python manage.py test
 docker compose exec gateway nginx -t
 docker build --target build -t kittygram_frontend_tests frontend
 docker run --rm -e CI=true kittygram_frontend_tests npm test -- --watchAll=false --runInBand
 ```
 
-При отправке изменений в любую ветку GitHub Actions запускает Ruff, тесты Django, проверки структуры репозитория и тесты React. Эти проверки можно запустить и вручную. Только после отправки изменений в `main` и успешного прохождения тестов workflow собирает три образа и проверяет временный запуск приложения с загрузкой фотографии.
+При отправке изменений в любую ветку GitHub Actions запускает Ruff, pycodestyle, тесты Django и проверки структуры репозитория на Python 3.10, 3.11 и 3.12. Параллельно проходят тесты React. Эти проверки можно запустить и вручную. Только после отправки изменений в `main` и успешного прохождения тестов workflow собирает три образа и проверяет временный запуск приложения с загрузкой фотографии.
 
 Для отправки образов в Docker Hub задайте в GitHub Actions Secrets переменные `DOCKER_USERNAME` и `DOCKER_PASSWORD` (токен с правом записи). Для уведомления после публикации нужны `TELEGRAM_TOKEN` и `TELEGRAM_TO`. Без соответствующих секретов внешние действия пропускаются.
 

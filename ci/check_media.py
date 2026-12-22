@@ -1,12 +1,15 @@
 """Exercise the temporary Compose stack created by GitHub Actions."""
+
 import base64
 import json
 import secrets
 from urllib.request import Request, urlopen
 
 BASE = 'http://127.0.0.1:9000'
-PNG = ('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk'
-       '+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+PNG = (
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk'
+    '+A8AAQUBAScY42YAAAAASUVORK5CYII='
+)
 
 
 def post(path, payload, token=None):
@@ -29,19 +32,29 @@ def main():
         ('/admin/login/', '/static/admin/css/base.css'),
         ('/api/', '/static/rest_framework/css/default.css'),
     ):
-        request = Request(BASE + page, headers={
-            'Accept': 'text/html', 'Authorization': f'Token {token}',
-        })
+        request = Request(
+            BASE + page,
+            headers={
+                'Accept': 'text/html',
+                'Authorization': f'Token {token}',
+            },
+        )
         with urlopen(request, timeout=10) as response:
             if stylesheet.encode() not in response.read():
                 raise RuntimeError(f'Missing stylesheet link on {page}')
         with urlopen(BASE + stylesheet, timeout=10) as response:
             if response.headers.get_content_type() != 'text/css' or not response.read():
                 raise RuntimeError(f'Invalid stylesheet at {stylesheet}')
-    cat = post('/api/cats/', {
-        'name': 'Mika', 'color': '#ffffff', 'birth_year': 2022,
-        'image': 'data:image/png;base64,' + PNG,
-    }, token)
+    cat = post(
+        '/api/cats/',
+        {
+            'name': 'Mika',
+            'color': '#ffffff',
+            'birth_year': 2022,
+            'image': 'data:image/png;base64,' + PNG,
+        },
+        token,
+    )
     request = Request(BASE + '/api/cats/', headers={'Authorization': f'Token {token}'})
     with urlopen(request, timeout=10) as response:
         cards = json.load(response)['results']

@@ -1,0 +1,20 @@
+files: ^(backend|ci)/.*\.py$
+exclude: /migrations/
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-format
+        name: Ruff format
+        language: python
+        entry: ruff format
+        additional_dependencies: [ruff==0.8.0]
+      - id: ruff-check
+        name: Ruff check
+        language: python
+        entry: ruff check
+        additional_dependencies: [ruff==0.8.0]
+      - id: pycodestyle
+        name: pycodestyle
+        language: python
+        entry: pycodestyle
+        additional_dependencies: [pycodestyle==2.12.1]
