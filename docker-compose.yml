@@ -1,27 +1,65 @@
-version: '3'
-
 volumes:
   pg_data:
   static:
+  media:
 
 services:
   db:
     image: postgres:13
+    env_file: .env
     volumes:
       - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   backend:
-    build: ./backend/
+    build: ./backend
+    image: kittygram_backend
     env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - static:/backend_static
+      - media:/app/media
+    command:
+      - sh
+      - -ec
+      - |
+        python manage.py migrate --noinput
+        python manage.py collectstatic --noinput
+        mkdir -p /backend_static/static
+        cp -r /app/collected_static/. /backend_static/static/
+        exec gunicorn --bind 0.0.0.0:8000 --workers 2 kittygram_backend.wsgi:application
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/admin/login/',timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    restart: unless-stopped
+
   frontend:
-    env_file: .env
-    build: ./frontend/
+    build: ./frontend
+    image: kittygram_frontend
     command: cp -r /app/build/. /static/
     volumes:
       - static:/static
+
   gateway:
-    build: ./nginx/
-    env_file: .env
+    build: ./nginx
+    image: kittygram_gateway
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_completed_successfully
     ports:
-      - 9000:80
+      - "127.0.0.1:9000:80"
     volumes:
-      - static:/static
+      - static:/static:ro
+      - media:/var/www/media:ro
+    restart: unless-stopped

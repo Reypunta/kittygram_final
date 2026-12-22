@@ -1,0 +1,128 @@
+name: Kittygram
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kittygram-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend_tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:13
+        env:
+          POSTGRES_USER: kittygram
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: kittygram
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U kittygram -d kittygram"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      POSTGRES_USER: kittygram
+      POSTGRES_PASSWORD: ci_only
+      POSTGRES_DB: kittygram
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      SECRET_KEY: temporary-ci-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: python -m pip install ruff==0.8.0 -r backend/requirements.txt
+      - run: python -m ruff check backend/
+      - run: python manage.py test
+        working-directory: backend
+      - run: python -m pytest tests/test_files.py
+      - run: cmp .github/workflows/main.yml kittygram_workflow.yml
+
+  frontend_tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-fund --no-audit
+      - run: npm test -- --watchAll=false --runInBand
+
+  build:
+    needs: [backend_tests, frontend_tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      published: ${{ steps.publish.outputs.done }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build three images
+        run: |
+          cp .env.example .env
+          docker compose build
+      - name: Check containers
+        run: |
+          docker compose up -d --no-build
+          docker compose exec -T gateway nginx -t
+          curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:9000/ | grep -i Kittygram
+          curl -fsS http://127.0.0.1:9000/static/admin/css/base.css -o /dev/null
+          curl -fsS http://127.0.0.1:9000/admin/login/ -o /dev/null
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -d 'username=check&password=' http://127.0.0.1:9000/api/users/)" = 400
+          python3 ci/check_media.py
+      - name: Check Docker Hub configuration
+        id: registry
+        env:
+          USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          TOKEN: ${{ secrets.DOCKER_PASSWORD }}
+        run: |
+          if [ -n "$USERNAME" ] && [ -n "$TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/login-action@v3
+        if: github.ref == 'refs/heads/main' && steps.registry.outputs.ready == 'true'
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Push Kittygram images
+        id: publish
+        if: github.ref == 'refs/heads/main' && steps.registry.outputs.ready == 'true'
+        env:
+          USERNAME: ${{ secrets.DOCKER_USERNAME }}
+        run: |
+          for image in kittygram_backend kittygram_frontend kittygram_gateway; do
+            for tag in "$GITHUB_SHA" latest; do
+              docker tag "$image" "$USERNAME/$image:$tag"
+              docker push "$USERNAME/$image:$tag"
+            done
+          done
+          echo "done=true" >> "$GITHUB_OUTPUT"
+
+  send_message:
+    needs: build
+    if: needs.build.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Telegram
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_TO }}
+        run: |
+          if [ -n "$TOKEN" ] && [ -n "$CHAT" ]; then
+            curl -fsS -o /dev/null --max-time 20 \
+              --data-urlencode "chat_id=$CHAT" \
+              --data-urlencode "text=Kittygram. Тесты пройдены, три образа опубликованы. $GITHUB_SHA" \
+              "https://api.telegram.org/bot$TOKEN/sendMessage"
+          fi

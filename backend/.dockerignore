@@ -1,0 +1,11 @@
+.env*
+.git
+*.sqlite3*
+media
+static
+collected_static
+**/__pycache__
+.pytest_cache
+.ruff_cache
+venv
+.venv
